@@ -1,84 +1,124 @@
-// lib/db.ts
-export type Todo = {
-  id: string;
-  title: string;
-  completed: boolean;
-  createdAt: string;
-  updatedAt: string;
+// pages/todos/[id].tsx
+import React, { useState } from 'react';
+import type { GetServerSideProps, NextPage } from 'next';
+import { get, type Todo } from '../../lib/db';
+import Link from 'next/link';
+import { useRouter } from 'next/router';
+
+type Props = {
+  todo: Todo;
 };
 
-const globalAny = global as any;
+export const getServerSideProps: GetServerSideProps<Props> = async (context) => {
+  const id = context.params?.id;
+  const todoId = Array.isArray(id) ? id[0] : id;
+  if (!todoId) {
+    return { notFound: true };
+  }
+  const todo = await get(todoId);
+  if (!todo) return { notFound: true };
 
-// Persist the todos array across module reloads (dev mode / HMR)
-if (!globalAny.__todos) {
-  globalAny.__todos = [] as Todo[];
-}
+  return { props: { todo } };
+};
 
-let todos: Todo[] = globalAny.__todos;
+const TodoViewPage: NextPage<Props> = ({ todo }) => {
+  const [title, setTitle] = useState<string>(todo.title);
+  const [completed, setCompleted] = useState<boolean>(todo.completed);
+  const [saving, setSaving] = useState(false);
+  const router = useRouter();
 
-/** Return all todos (shallow copy) */
-export async function all(): Promise<Todo[]> {
-  // return a copy so external code can't accidentally mutate the internal array
-  return todos.slice();
-}
+  async function handleSave(e?: React.FormEvent) {
+    if (e) e.preventDefault();
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/todos/${encodeURIComponent(todo.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title, completed }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data?.message || 'Failed to save');
+      }
+      // navigate back to home (SSR will show latest)
+      router.push('/');
+    } catch (err: any) {
+      alert(err.message ?? 'Error');
+      setSaving(false);
+    }
+  }
 
-/** Core find */
-export async function find(id: string): Promise<Todo | undefined> {
-  return todos.find((t) => t.id === id);
-}
+  async function handleDelete() {
+    if (!confirm('Delete this todo?')) return;
+    try {
+      const res = await fetch(`/api/todos/${encodeURIComponent(todo.id)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data?.message || 'Failed to delete');
+      }
+      router.push('/');
+    } catch (err: any) {
+      alert(err.message ?? 'Error');
+    }
+  }
 
-/** Alias for compatibility: get -> find */
-export async function get(id: string): Promise<Todo | undefined> {
-  return find(id);
-}
+  return (
+    <main className="min-h-screen bg-gray-50 text-gray-900">
+      <div className="max-w-2xl mx-auto p-6">
+        <h1 className="text-2xl font-bold mb-4">View / Edit Todo</h1>
 
-/** Core create */
-export async function create(title: string): Promise<Todo> {
-  const now = new Date().toISOString();
-  const todo: Todo = {
-    id: Math.random().toString(36).slice(2),
-    title: title.trim(),
-    completed: false,
-    createdAt: now,
-    updatedAt: now,
-  };
-  todos.unshift(todo);
-  return todo;
-}
+        <form onSubmit={(e) => handleSave(e)} className="bg-white p-6 rounded shadow-sm space-y-4">
+          <div>
+            <label className="block text-sm font-medium mb-1">Title</label>
+            <input
+              className="w-full px-3 py-2 border rounded focus:outline-none focus:ring"
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </div>
 
-/** Alias for compatibility: add -> create */
-export async function add(title: string): Promise<Todo> {
-  return create(title);
-}
+          <div className="flex items-center gap-2">
+            <input
+              id="completed"
+              type="checkbox"
+              checked={completed}
+              onChange={(e) => setCompleted(e.target.checked)}
+            />
+            <label htmlFor="completed">Completed</label>
+          </div>
 
-/**
- * Update a todo. updates can include title and/or completed.
- * Returns the updated todo or null if not found.
- */
-export async function update(
-  id: string,
-  updates: Partial<Pick<Todo, 'title' | 'completed'>>
-): Promise<Todo | null> {
-  const idx = todos.findIndex((t) => t.id === id);
-  if (idx === -1) return null;
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="px-4 py-2 bg-green-600 text-white rounded hover:bg-green-700 disabled:opacity-60"
+              disabled={saving}
+            >
+              {saving ? 'Saving...' : 'Save'}
+            </button>
 
-  const existing = todos[idx];
-  const updated: Todo = {
-    ...existing,
-    title:
-      typeof updates.title === 'string' ? updates.title.trim() : existing.title,
-    completed:
-      typeof updates.completed === 'boolean' ? updates.completed : existing.completed,
-    updatedAt: new Date().toISOString(),
-  };
-  todos[idx] = updated;
-  return updated;
-}
+            <button
+              type="button"
+              onClick={handleDelete}
+              className="px-4 py-2 border rounded text-red-600 hover:bg-red-50"
+            >
+              Delete
+            </button>
 
-/** Remove a todo by id. Returns true if removed, false if not found. */
-export async function remove(id: string): Promise<boolean> {
-  const idx = todos.findIndex((t) => t.id === id);
-  if (idx === -1) return false;
-  todos.splice(idx, 1);
-  return true;
-}
+            <Link href="/">
+              <button className="px-4 py-2 border rounded hover:bg-gray-100">Back</button>
+            </Link>
+          </div>
+
+          <div className="text-xs text-gray-500">
+            Created: {new Date(todo.createdAt).toLocaleString()} • Updated:{' '}
+            {new Date(todo.updatedAt).toLocaleString()}
+          </div>
+        </form>
+      </div>
+    </main>
+  );
+};
+
+export default TodoViewPage;
