@@ -1,115 +1,152 @@
-import Image from "next/image";
-import { Geist, Geist_Mono } from "next/font/google";
+// pages/index.tsx
+import React, { useState } from "react";
+import type { GetServerSideProps, NextPage } from "next";
+import Link from "next/link";
+import { all, type Todo } from "../lib/db";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+type Props = {
+  todos: Todo[];
+};
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
+export const getServerSideProps: GetServerSideProps<Props> = async () => {
+  const todos = await all();
+  return { props: { todos } };
+};
 
-export default function Home() {
+const HomePage: NextPage<Props> = ({ todos: initialTodos }) => {
+  const [todos, setTodos] = useState<Todo[]>(initialTodos);
+  const [title, setTitle] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  async function handleAdd(e: React.FormEvent) {
+    e.preventDefault();
+    if (!title.trim()) return alert("Please enter a title");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/todos", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ title }),
+      });
+      if (!res.ok) {
+        const data = await res.json();
+        throw new Error(data?.message || "Failed to add todo");
+      }
+      const newTodo: Todo = await res.json();
+      setTodos([newTodo, ...todos]); // update state, no reload
+      setTitle("");
+    } catch (err: any) {
+      alert(err.message ?? "Error");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function toggleComplete(todo: Todo) {
+    try {
+      const res = await fetch(`/api/todos/${encodeURIComponent(todo.id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ completed: !todo.completed }),
+      });
+      if (!res.ok) throw new Error("Failed to update");
+      const updated: Todo = await res.json();
+      setTodos(todos.map((t) => (t.id === updated.id ? updated : t)));
+    } catch {
+      alert("Failed to update todo");
+    }
+  }
+
+  async function deleteTodo(id: string) {
+    if (!confirm("Delete this todo?")) return;
+    try {
+      const res = await fetch(`/api/todos/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      if (!res.ok) throw new Error("Failed to delete");
+      setTodos(todos.filter((t) => t.id !== id));
+    } catch {
+      alert("Failed to delete");
+    }
+  }
+
   return (
-    <div
-      className={`${geistSans.className} ${geistMono.className} font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20`}
-    >
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              pages/index.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=default-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+    <main className="min-h-screen bg-gray-50 text-gray-900">
+      <div className="max-w-2xl mx-auto p-6">
+        <h1 className="text-2xl font-bold mb-4">SSR Todo List</h1>
+
+        <form onSubmit={handleAdd} className="mb-6 flex gap-2">
+          <input
+            className="flex-1 px-3 py-2 border rounded shadow-sm focus:outline-none focus:ring"
+            placeholder="New todo title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            disabled={loading}
+          />
+          <button
+            type="submit"
+            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-60"
+            disabled={loading}
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=default-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=default-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=default-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=default-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
+            {loading ? "Adding..." : "Add"}
+          </button>
+        </form>
+
+        <section className="space-y-3">
+          {todos.length === 0 && (
+            <p className="text-gray-600">No todos yet — add one above.</p>
+          )}
+
+          {todos.map((todo) => (
+            <div
+              key={todo.id}
+              className="bg-white p-4 rounded shadow-sm flex items-center justify-between"
+            >
+              <div className="flex items-center gap-3">
+                <input
+                  id={`cb-${todo.id}`}
+                  type="checkbox"
+                  checked={todo.completed}
+                  onChange={() => toggleComplete(todo)}
+                  className="w-5 h-5"
+                />
+                <label htmlFor={`cb-${todo.id}`} className="select-none">
+                  <Link href={`/todos/${todo.id}`}>
+                    <span
+                      className={`hover:underline ${
+                        todo.completed ? "line-through text-gray-500" : ""
+                      }`}
+                    >
+                      {todo.title}
+                    </span>
+                  </Link>
+                  <div className="text-xs text-gray-400">
+                    Created: {new Date(todo.createdAt).toLocaleString()}
+                  </div>
+                </label>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Link
+                  href={`/todos/${todo.id}`}
+                  className="text-sm px-3 py-1 border rounded hover:bg-gray-100"
+                >
+                  View
+                </Link>
+
+                <button
+                  onClick={() => deleteTodo(todo.id)}
+                  className="text-sm px-3 py-1 border rounded text-red-600 hover:bg-red-50"
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </section>
+      </div>
+    </main>
   );
-}
+};
+
+export default HomePage;
